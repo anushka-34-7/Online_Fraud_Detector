@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+indian_banking_transaction.csv
+mlflow.db
+mlruns/
