@@ -10,10 +10,37 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
-
 log = logging.getLogger(__name__)
 
 MODEL_PATH = Path(__file__).with_name("fraud-detection.joblib")
+
+
+# Load ML model
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        app.state.model = joblib.load(MODEL_PATH)
+        log.info("ML Model loaded successfully")
+    except Exception:
+        log.exception("Model loading failed")
+        raise
+
+    yield
+
+
+app = FastAPI(
+    title="UPI Fraud Detection API",
+    description="Machine Learning based transaction fraud detection",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 AccountType = Literal[
@@ -88,39 +115,24 @@ class Prediction(BaseModel):
     fraud_probability: float = Field(ge=0, le=1)
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.model = joblib.load(MODEL_PATH)
-    yield
-
-
-app = FastAPI(
-    title="UPI Fraud Detection API",
-    description="Machine Learning based transaction fraud detection",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
-)
-
-
+# Home route
 @app.get("/")
 def home():
-    return {"message": "UPI Fraud Detection API is running"}
+    return {
+        "message": "UPI Fraud Detection API is running"
+    }
 
 
+# Health check
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
+# Prediction route
 @app.post("/predict", response_model=Prediction)
 def predict(features: Features) -> Prediction:
+
     try:
         frame = pd.DataFrame([features.model_dump()])
 
@@ -132,7 +144,11 @@ def predict(features: Features) -> Prediction:
             model.predict_proba(frame)[0, fraud_column]
         )
 
-        result = "Fraudulent" if score >= 0.5 else "Legitimate"
+        result = (
+            "Fraudulent"
+            if score >= 0.5
+            else "Legitimate"
+        )
 
         return Prediction(
             prediction=result,
@@ -141,7 +157,9 @@ def predict(features: Features) -> Prediction:
 
     except Exception:
         log.exception("Fraud prediction failed")
+
         raise HTTPException(
             status_code=500,
             detail="Prediction unavailable",
         )
+        
